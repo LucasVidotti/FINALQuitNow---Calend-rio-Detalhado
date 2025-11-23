@@ -1,9 +1,21 @@
 "use client";
 
-import { useState } from "react";
-import { Apple, ArrowLeft, Loader2, Calendar, Check } from "lucide-react";
+import { useState, useEffect } from "react";
+import { Apple, ArrowLeft, Loader2, Calendar, Check, History, Share2, Trash2, Eye } from "lucide-react";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+
+interface DietHistoryItem {
+  id: string;
+  title: string;
+  content: string;
+  duration_weeks: number;
+  goal: string;
+  meals_per_day: string;
+  activity_level: string;
+  created_at: string;
+  is_shared: boolean;
+}
 
 export default function DietsPage() {
   const [loading, setLoading] = useState(false);
@@ -11,6 +23,10 @@ export default function DietsPage() {
   const [dietDuration, setDietDuration] = useState<number>(4);
   const [addingToCalendar, setAddingToCalendar] = useState(false);
   const [addedToCalendar, setAddedToCalendar] = useState(false);
+  const [showHistory, setShowHistory] = useState(false);
+  const [history, setHistory] = useState<DietHistoryItem[]>([]);
+  const [loadingHistory, setLoadingHistory] = useState(false);
+  const [selectedHistoryItem, setSelectedHistoryItem] = useState<DietHistoryItem | null>(null);
   const [formData, setFormData] = useState({
     age: "",
     weight: "",
@@ -22,6 +38,92 @@ export default function DietsPage() {
   });
 
   const userId = 'user-123'; // Simular ID do usuário
+
+  useEffect(() => {
+    if (showHistory) {
+      loadHistory();
+    }
+  }, [showHistory]);
+
+  const loadHistory = async () => {
+    setLoadingHistory(true);
+    try {
+      const { data, error } = await supabase
+        .from('diet_history')
+        .select('*')
+        .eq('user_id', userId)
+        .order('created_at', { ascending: false });
+
+      if (error) throw error;
+      setHistory(data || []);
+    } catch (error) {
+      console.error('Erro ao carregar histórico:', error);
+    } finally {
+      setLoadingHistory(false);
+    }
+  };
+
+  const saveToHistory = async (dietContent: string, duration: number) => {
+    try {
+      const goalLabels: Record<string, string> = {
+        weight_loss: 'Perda de Peso',
+        muscle_gain: 'Ganho de Massa',
+        maintenance: 'Manutenção',
+        health: 'Saúde Geral'
+      };
+
+      const title = `Dieta ${goalLabels[formData.goal]} - ${new Date().toLocaleDateString('pt-BR')}`;
+
+      const { error } = await supabase
+        .from('diet_history')
+        .insert({
+          user_id: userId,
+          title,
+          content: dietContent,
+          duration_weeks: duration,
+          goal: formData.goal,
+          meals_per_day: formData.mealsPerDay,
+          activity_level: formData.activityLevel
+        });
+
+      if (error) throw error;
+    } catch (error) {
+      console.error('Erro ao salvar no histórico:', error);
+    }
+  };
+
+  const deleteHistoryItem = async (id: string) => {
+    if (!confirm('Tem certeza que deseja excluir esta dieta do histórico?')) return;
+
+    try {
+      const { error } = await supabase
+        .from('diet_history')
+        .delete()
+        .eq('id', id);
+
+      if (error) throw error;
+      loadHistory();
+    } catch (error) {
+      console.error('Erro ao excluir:', error);
+      alert('Erro ao excluir dieta');
+    }
+  };
+
+  const toggleShare = async (id: string, currentStatus: boolean) => {
+    try {
+      const { error } = await supabase
+        .from('diet_history')
+        .update({ is_shared: !currentStatus })
+        .eq('id', id);
+
+      if (error) throw error;
+      loadHistory();
+      alert(!currentStatus ? 'Dieta compartilhada com a comunidade!' : 'Compartilhamento removido');
+    } catch (error) {
+      console.error('Erro ao compartilhar:', error);
+      alert('Erro ao compartilhar dieta');
+    }
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -43,6 +145,8 @@ export default function DietsPage() {
       if (data.diet) {
         setDiet(data.diet);
         setDietDuration(data.duration || 4);
+        // Salvar automaticamente no histórico
+        await saveToHistory(data.diet, data.duration || 4);
       } else {
         alert("Erro ao gerar dieta. Tente novamente.");
       }
@@ -120,6 +224,21 @@ export default function DietsPage() {
     } finally {
       setAddingToCalendar(false);
     }
+  };
+
+  const goalLabels: Record<string, string> = {
+    weight_loss: 'Perda de Peso',
+    muscle_gain: 'Ganho de Massa',
+    maintenance: 'Manutenção',
+    health: 'Saúde Geral'
+  };
+
+  const activityLabels: Record<string, string> = {
+    sedentary: 'Sedentário',
+    light: 'Levemente Ativo',
+    moderate: 'Moderadamente Ativo',
+    very_active: 'Muito Ativo',
+    extra_active: 'Extremamente Ativo'
   };
 
   return (
@@ -255,6 +374,87 @@ export default function DietsPage() {
             </button>
           </form>
 
+          {/* Botão Ver Histórico */}
+          <button
+            onClick={() => setShowHistory(!showHistory)}
+            className="w-full mt-4 px-6 py-3 bg-gray-800 hover:bg-gray-700 text-white font-medium rounded-xl transition-all duration-300 flex items-center justify-center gap-3 border border-gray-700"
+          >
+            <History className="w-5 h-5" />
+            {showHistory ? 'Ocultar Histórico' : 'Ver Histórico de Dietas'}
+          </button>
+
+          {/* Histórico */}
+          {showHistory && (
+            <div className="mt-6 p-6 bg-gray-800/50 rounded-xl border border-gray-700">
+              <h3 className="text-xl font-bold mb-4 flex items-center gap-2">
+                <History className="w-6 h-6 text-[#00FFFF]" />
+                Minhas Dietas Salvas
+              </h3>
+
+              {loadingHistory ? (
+                <div className="flex items-center justify-center py-8">
+                  <Loader2 className="w-6 h-6 animate-spin text-[#00FFFF]" />
+                </div>
+              ) : history.length === 0 ? (
+                <p className="text-gray-400 text-sm text-center py-8">
+                  Nenhuma dieta salva ainda. Gere sua primeira dieta!
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                  {history.map((item) => (
+                    <div
+                      key={item.id}
+                      className="p-4 bg-gray-900/50 rounded-lg border border-gray-700 hover:border-[#00FFFF] transition-colors"
+                    >
+                      <div className="flex items-start justify-between gap-2 mb-2">
+                        <h4 className="font-semibold text-sm line-clamp-2">{item.title}</h4>
+                        <button
+                          onClick={() => setSelectedHistoryItem(item)}
+                          className="p-1 hover:bg-gray-700 rounded transition-colors flex-shrink-0"
+                        >
+                          <Eye className="w-4 h-4" />
+                        </button>
+                      </div>
+                      <div className="flex flex-wrap gap-2 mb-3">
+                        <span className="text-xs px-2 py-1 bg-blue-900/50 text-blue-300 rounded">
+                          {goalLabels[item.goal]}
+                        </span>
+                        <span className="text-xs px-2 py-1 bg-purple-900/50 text-purple-300 rounded">
+                          {item.meals_per_day} refeições/dia
+                        </span>
+                        <span className="text-xs px-2 py-1 bg-green-900/50 text-green-300 rounded">
+                          {item.duration_weeks} semanas
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-2">
+                        <button
+                          onClick={() => toggleShare(item.id, item.is_shared)}
+                          className={`flex-1 px-3 py-2 rounded text-xs font-medium transition-colors ${
+                            item.is_shared
+                              ? 'bg-green-600 hover:bg-green-700 text-white'
+                              : 'bg-gray-700 hover:bg-gray-600 text-gray-300'
+                          }`}
+                        >
+                          <Share2 className="w-3 h-3 inline mr-1" />
+                          {item.is_shared ? 'Compartilhado' : 'Compartilhar'}
+                        </button>
+                        <button
+                          onClick={() => deleteHistoryItem(item.id)}
+                          className="p-2 bg-red-900/50 hover:bg-red-900 text-red-300 rounded transition-colors"
+                        >
+                          <Trash2 className="w-3 h-3" />
+                        </button>
+                      </div>
+                      <p className="text-xs text-gray-500 mt-2">
+                        {new Date(item.created_at).toLocaleDateString('pt-BR')}
+                      </p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
+
           {/* Diet Result */}
           {diet && (
             <div className="mt-8 space-y-4">
@@ -303,6 +503,44 @@ export default function DietsPage() {
             </div>
           )}
         </div>
+
+        {/* Modal de Visualização */}
+        {selectedHistoryItem && (
+          <div className="fixed inset-0 bg-black/80 flex items-center justify-center z-50 p-4" onClick={() => setSelectedHistoryItem(null)}>
+            <div className="bg-gray-900 rounded-2xl p-8 max-w-4xl w-full max-h-[90vh] overflow-y-auto border border-gray-700" onClick={(e) => e.stopPropagation()}>
+              <div className="flex items-start justify-between mb-6">
+                <div>
+                  <h3 className="text-2xl font-bold text-[#00FFFF] mb-2">{selectedHistoryItem.title}</h3>
+                  <div className="flex flex-wrap gap-2">
+                    <span className="text-sm px-3 py-1 bg-blue-900/50 text-blue-300 rounded-full">
+                      {goalLabels[selectedHistoryItem.goal]}
+                    </span>
+                    <span className="text-sm px-3 py-1 bg-purple-900/50 text-purple-300 rounded-full">
+                      {activityLabels[selectedHistoryItem.activity_level]}
+                    </span>
+                    <span className="text-sm px-3 py-1 bg-green-900/50 text-green-300 rounded-full">
+                      {selectedHistoryItem.meals_per_day} refeições/dia
+                    </span>
+                    <span className="text-sm px-3 py-1 bg-orange-900/50 text-orange-300 rounded-full">
+                      {selectedHistoryItem.duration_weeks} semanas
+                    </span>
+                  </div>
+                </div>
+                <button
+                  onClick={() => setSelectedHistoryItem(null)}
+                  className="p-2 hover:bg-gray-800 rounded-lg transition-colors"
+                >
+                  <ArrowLeft className="w-6 h-6" />
+                </button>
+              </div>
+              <div className="prose prose-invert max-w-none">
+                <pre className="whitespace-pre-wrap text-gray-300 font-sans bg-gray-800/50 p-6 rounded-xl">
+                  {selectedHistoryItem.content}
+                </pre>
+              </div>
+            </div>
+          </div>
+        )}
       </main>
     </div>
   );
